@@ -44,10 +44,11 @@ if (!webglOK() || reduced) {
 async function start() {
   const canvas = $('stage');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: innerWidth > 900, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  const pixelRatio = () => Math.min(devicePixelRatio, 2, Math.max(1, Math.sqrt(3.0e6 / (innerWidth * innerHeight))));
+  renderer.setPixelRatio(pixelRatio());
   renderer.setSize(innerWidth, innerHeight, false);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.8;
 
@@ -214,14 +215,14 @@ async function start() {
   // ===== Stop 2: climb through the atmosphere, Uludoğan helicopter (100..170)
   tl.set(S, { link: 'CLIMB' }, 100);
   path(100, 12, (k) => linkCam(220 + (HELI_D - 50 - 220) * k), 'power1.out');
-  const heliOff = new THREE.Vector3().addScaledVector(side, 17).addScaledVector(antennaDir, -5).add(new THREE.Vector3(0, 3, 0));
+  const heliOff = new THREE.Vector3().addScaledVector(side, 19).addScaledVector(antennaDir, -10).add(new THREE.Vector3(0, 15, 0));
   const heliYaw = Math.atan2(heliOff.x, heliOff.z); // broadside to the opening camera view
   const heliCamAt = (a) => {
     const o = heliOff.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), a);
     const p = heliPos.clone().add(o);
     const fwd = heliPos.clone().sub(p).normalize();
     const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
-    const l = heliPos.clone().addScaledVector(right, portrait ? 0 : 3.5); // keeps the helicopter clear of the text panel
+    const l = heliPos.clone().addScaledVector(right, portrait ? 0 : 5); // keeps the helicopter clear of the text panel
     return [p.x, p.y, p.z, l.x, l.y, l.z];
   };
   move(112, 10, heliCamAt(0));
@@ -269,6 +270,7 @@ async function start() {
 
   function onResize() {
     camera.fov = innerWidth / innerHeight < 1 ? 62 : 42;
+    renderer.setPixelRatio(pixelRatio());
     renderer.setSize(innerWidth, innerHeight, false);
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
@@ -280,8 +282,9 @@ async function start() {
   const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tPos = new THREE.Vector3(), tLook = new THREE.Vector3();
   let camInit = false;
   const clock = new THREE.Clock();
-  let prevT = 0;
+  let prevT = 0, frame = 0;
   const focus = new THREE.Vector3();
+  const satSpin = new THREE.Vector3(0, 0, 1);
   renderer.setAnimationLoop(() => {
     const time = clock.getElapsedTime();
     const dt = Math.min(0.05, time - prevT);
@@ -312,15 +315,22 @@ async function start() {
     heli.position.set(heliPos.x, heliPos.y + Math.sin(time * 1.1) * 0.3, heliPos.z);
     heli.rotation.set(Math.sin(time * 0.8) * 0.025, heliYaw + Math.sin(time * 0.3) * 0.05, 0.03 + Math.sin(time * 0.9) * 0.02);
     sat.userData.update(time);
-    sat.rotateOnAxis(new THREE.Vector3(0, 0, 1), 0.0006);
+    sat.rotateOnAxis(satSpin, 0.0006);
     clouds.update(camera);
 
     // SPARK drives along the terrain; stance, balance and dust handled in spark.update
     spark.update(time, ROBOT_X0 + (ROBOT_X1 - ROBOT_X0) * S.rb);
 
+    // only draw what the current stop can see
+    heli.visible = unit > 85 && unit < 172;
+    clouds.group.visible = unit > 78 && unit < 180;
+    sat.visible = unit > 150 && unit < 240;
+    terrainGroup.visible = unit > 205;
+    frame++;
+
     // shadow follows whatever stop we are in
     if (unit < 112) { focus.set(0, 3, 0); } else if (unit < 150) { focus.copy(heliPos); } else if (unit < 232) { focus.copy(satPos); } else { focus.copy(robotWorld(S.rb)); }
-    const half = unit < 112 ? 22 : unit < 150 ? 12 : unit < 232 ? 18 : 9;
+    const half = unit < 112 ? 22 : unit < 150 ? 16 : unit < 232 ? 18 : 9;
 
     for (const r of rings) {
       const s = 1 + 0.12 * Math.sin(performance.now() / 280);
@@ -341,5 +351,5 @@ async function start() {
 
   $('loading').classList.add('done');
   setTimeout(() => $('loading')?.remove(), 800);
-  window.__portfolio = { S, tl, antenna, camera };
+  window.__portfolio = { S, tl, antenna, camera, spark, heli, renderer };
 }

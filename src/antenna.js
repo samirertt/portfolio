@@ -101,7 +101,7 @@ async function loadReal() {
     }
   }
   const [a, b, c] = await Promise.all(
-    ['pedestal', 'body', 'reflector'].map((k) => tryLoad(loader, BASE + k + '.glb')),
+    ['pedestal', 'body', 'reflector'].map(async (k) => (k === 'reflector' ? (await tryLoad(loader, BASE + 'reflector_web.glb')) || tryLoad(loader, BASE + 'reflector.glb') : tryLoad(loader, BASE + k + '.glb'))),
   );
   if (a && b && c) return { pedestal: a.scene, body: b.scene, reflector: c.scene };
   return null;

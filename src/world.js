@@ -129,8 +129,8 @@ export function createWorld(renderer) {
   const sun = new THREE.DirectionalLight(0xfff0dc, 3.4);
   sun.castShadow = true;
   sun.shadow.mapSize.set(innerWidth < 800 ? 1024 : 2048, innerWidth < 800 ? 1024 : 2048);
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.04;
+  sun.shadow.bias = -0.0008;
+  sun.shadow.normalBias = 0.09;
   sun.shadow.camera.near = 1;
   sun.shadow.camera.far = 220;
   group.add(sun, sun.target);

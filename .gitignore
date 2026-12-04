@@ -8,3 +8,4 @@ public/models/spark/*
 *.step
 *.stp
 *.stl
+dist-single

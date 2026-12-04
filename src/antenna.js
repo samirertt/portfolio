@@ -72,6 +72,7 @@ function findPart(root, key) {
 }
 
 async function loadReal() {
+  if (import.meta.env.VITE_PLACEHOLDER_ONLY) return null;
   const loader = new GLTFLoader();
   const single = await tryLoad(loader, BASE + 'antenna.glb');
   if (single) {

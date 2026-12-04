@@ -105,7 +105,6 @@ async function start() {
     defaults: { ease: 'none' },
     scrollTrigger: { trigger: '#scroller', start: 'top top', end: 'bottom bottom', scrub: 0.6, onUpdate: (st) => (S.progress = st.progress) },
   });
-  tl.set(panels.intro, { autoAlpha: 1 }, 0);
   tl.to(panels.intro, { autoAlpha: 0, duration: 2 }, 11);
 
   // tour: camera visits each part
@@ -160,6 +159,7 @@ async function start() {
   const fmt = (r) => (((THREE.MathUtils.radToDeg(r) % 360) + 360) % 360).toFixed(1).padStart(5, '0') + '°';
 
   function onResize() {
+    camera.fov = innerWidth / innerHeight < 1 ? 62 : 42;
     renderer.setSize(innerWidth, innerHeight, false);
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();

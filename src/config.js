@@ -37,3 +37,9 @@ export const CAMERA = {
   intro: { pos: [17, 4.6, 7], look: [0, 5.2, 4] },
   overview: { pos: [-15, 9, 6], look: [0, 6.5, 2] },
 };
+
+// ---- stops 2 to 4
+export const SAT_D = 1250; // satellite distance along the beam from the pivot
+export const HELI_D = 330; // helicopter distance along the beam
+export const TERRAIN_Z = -250; // SPARK terrain patch centre (world z)
+export const TOTAL_UNITS = 330; // timeline length; stop 1 = 0..100, stop 2 = 100..170, stop 3 = 170..230, stop 4 = 230..330

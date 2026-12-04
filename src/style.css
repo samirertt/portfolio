@@ -12,7 +12,7 @@ html, body { margin:0; background:var(--bg); color:var(--fg); font-family: Inter
 #loading { position:fixed; inset:0; display:grid; place-items:center; background:var(--bg); z-index:20; letter-spacing:.3em; font-size:12px; color:var(--dim); transition:opacity .6s; }
 #loading.done { opacity:0; pointer-events:none; }
 
-.scroller { position:relative; height:800vh; z-index:2; pointer-events:none; }
+.scroller { position:relative; height:2640vh; z-index:2; pointer-events:none; }
 .panel { background:rgba(5,10,22,.55); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); padding:20px 24px; border-radius:12px; position:fixed; opacity:0; visibility:hidden; max-width:min(440px, 86vw); z-index:3; pointer-events:none; }
 .panel .kicker { color:var(--accent); font-size:12px; letter-spacing:.2em; text-transform:uppercase; margin:0 0 10px; }
 .panel h1 { font-size:clamp(40px, 7vw, 84px); line-height:1; margin:0 0 16px; font-weight:600; }

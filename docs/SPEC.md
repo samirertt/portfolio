@@ -1,6 +1,6 @@
 # Build spec: stops 1 to 4
 
-Status: building, one stop at a time. Stop 1 is built first. Stops 2 to 4 are specified here and built after Sam reviews stop 1.
+Status: stops 1 to 4 built (SPARK stop uses the real spark.glb locally, placeholder otherwise). Stops after SPARK are [OPEN].
 Everything not confirmed by Sam stays marked [OPEN]. Text for all panels is placeholder until Sam writes it.
 
 ## Global

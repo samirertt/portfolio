@@ -17,8 +17,8 @@ export function createWorld() {
   const group = new THREE.Group();
 
   // parallax star layers
-  const far = stars(1800, 900, 1.3, 0xbfd4ff);
-  const near = stars(500, 600, 2.2, 0xffffff);
+  const far = stars(1800, 16000, 1.3, 0xbfd4ff);
+  const near = stars(500, 12000, 2.2, 0xffffff);
   group.add(far, near);
 
   // sky dome: morning at the ground, fading into space as the camera climbs
@@ -39,7 +39,16 @@ export function createWorld() {
         }`,
     }),
   );
+  sky.renderOrder = -100;
   group.add(sky);
+
+  // the planet, seen from space (flat ground disc covers the area around the antenna)
+  const earth = new THREE.Mesh(
+    new THREE.SphereGeometry(6000, 96, 48),
+    new THREE.MeshStandardMaterial({ color: 0x4f6a52, roughness: 1, metalness: 0 }),
+  );
+  earth.position.y = -6000.6;
+  group.add(earth);
 
   // ground
   const ground = new THREE.Mesh(
@@ -65,16 +74,19 @@ export function createWorld() {
 
   const dayC = new THREE.Color(0xe9cfb0), spaceC = new THREE.Color(0x05070f), tmp = new THREE.Color();
 
-  return {
+  const world = {
     group,
     update(progress, camera, scene) {
-      const day = THREE.MathUtils.clamp(1 - (camera.position.y - 12) / 170, 0, 1);
+      const day = THREE.MathUtils.clamp(1 - (camera.position.y - 12) / 650, 0, 1);
+      scene.fog.near = 80 + camera.position.y * 3;
+      scene.fog.far = 420 + camera.position.y * 8;
+      world.onDay?.(day);
       sky.material.uniforms.uDay.value = day;
       sky.position.copy(camera.position);
       scene.fog.color.copy(tmp.copy(spaceC).lerp(dayC, day));
       hemi.intensity = 0.25 + 1.05 * day;
       sun.intensity = 0.8 + 2.2 * day;
-      rim.intensity = 0.8 * (1 - day);
+      rim.intensity = 0.25 * (1 - day);
       far.material.opacity = 0.85 * (1 - day);
       near.material.opacity = 0.85 * (1 - day);
       far.rotation.y = progress * 0.15;
@@ -83,4 +95,5 @@ export function createWorld() {
       near.position.copy(camera.position);
     },
   };
+  return world;
 }

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Samir Ertürk · Control Engineer</title>
+  <meta name="description" content="Samir Ertürk, control design engineer working on antenna pointing systems and autonomous robots." />
+  <meta name="theme-color" content="#05070f" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <canvas id="stage" aria-hidden="true"></canvas>
+
+  <header class="top">
+    <span class="brand">SAMIR ERTÜRK</span>
+    <a class="skip" href="#classic" id="classic-link">Classic view</a>
+  </header>
+
+  <div class="progress" aria-hidden="true"><i id="progress-bar"></i></div>
+
+  <aside class="hud" aria-hidden="true">
+    <div><span>AZ</span><b id="hud-az">000.0°</b></div>
+    <div><span>EL</span><b id="hud-el">000.0°</b></div>
+    <div><span>ERR</span><b id="hud-err">--</b></div>
+    <div><span>LINK</span><b id="hud-link">IDLE</b></div>
+  </aside>
+
+  <div id="loading">Loading<span id="loading-note"></span></div>
+
+  <main id="scroller" class="scroller">
+    <section class="panel intro" data-panel="intro">
+      <p class="kicker">Stop 1 · Earth</p>
+      <h1>Samir Ertürk</h1>
+      <p class="lead">Control Design Engineer. I make antennas point where they should, and robots stay on their feet.</p>
+      <p class="hint">Scroll</p>
+    </section>
+
+    <section class="panel side" data-panel="plc">
+      <p class="kicker">Profen Savunma Sanayi · PLC</p>
+      <h2>The PLC</h2>
+      <p>Placeholder text. What I did on the PLC will go here.</p>
+    </section>
+
+    <section class="panel side" data-panel="motors">
+      <p class="kicker">Profen Savunma Sanayi · Motors</p>
+      <h2>The motors</h2>
+      <p>Placeholder text. What I did on the azimuth and elevation motors will go here.</p>
+    </section>
+
+    <section class="panel side" data-panel="acquire">
+      <p class="kicker">Profen Savunma Sanayi</p>
+      <h2>Control Design Engineer</h2>
+      <p>Since July 2025. Antenna control station: slewing to the satellite and holding the lock.</p>
+      <p class="lock" id="lock-tag">LOCK</p>
+    </section>
+
+    <section class="panel center" data-panel="link">
+      <p class="kicker">Signal acquired</p>
+      <h2>Following the link</h2>
+      <p>Next stop: the sky above.</p>
+    </section>
+
+    <section class="panel side" data-panel="heli">
+      <p class="kicker">Stop 2 · Uludoğan Savunma Sanayi Teknoloji A.Ş.</p>
+      <h2>Autonomous Systems Engineer</h2>
+      <p>February to July 2025. Placeholder text. What I did on autonomous systems will go here.</p>
+    </section>
+
+    <section class="panel side" data-panel="sat">
+      <p class="kicker">Stop 3 · Education</p>
+      <h2>B.S. Computer Engineering</h2>
+      <p>Kadir Has University, Istanbul.</p>
+      <p>Placeholder text. What I studied will go here.</p>
+    </section>
+
+    <section class="panel side" data-panel="spark">
+      <p class="kicker">Stop 4 · Back on Earth</p>
+      <h2>SPARK</h2>
+      <p>A wheeled balancing biped robot. Hips, knees and wheels all move.</p>
+      <p>Placeholder text. What SPARK is and what I built will go here.</p>
+    </section>
+  </main>
+
+  <!-- Plain-text version: shown for no-WebGL, reduced motion, classic view, and read by search engines -->
+  <section id="classic" class="classic">
+    <h1>Samir Ertürk</h1>
+    <p>Control Design Engineer, Profen Savunma Sanayi, since July 2025. Antenna control station: PLC, motors, pointing control.</p>
+    <h2>Autonomous Systems Engineer, Uludoğan Savunma Sanayi Teknoloji A.Ş.</h2>
+    <p>February to July 2025.</p>
+    <h2>Education</h2>
+    <p>B.S. Computer Engineering, Kadir Has University, Istanbul.</p>
+    <h2>SPARK</h2>
+    <p>A wheeled balancing biped robot.</p>
+  </section>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

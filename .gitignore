@@ -1,0 +1,11 @@
+node_modules
+dist
+.DS_Store
+# CAD / model assets are never committed (antenna public clearance is still open)
+public/models/antenna/*
+public/models/spark/*
+!public/models/**/.gitkeep
+*.step
+*.stp
+*.stl
+dist-single

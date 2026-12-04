@@ -1,10 +1,13 @@
 // Tunable values for stop 1. Coordinates are world units (antenna model origin at the base).
-export const PIVOT = [0, 3.5405, 0]; // azimuth + elevation pivot of the antenna
+export const PIVOT = [0, 3.5405, 0]; // azimuth + elevation pivot, in model coordinates
+export const LIFT = 1.468; // model base sits at y = -1.468; antenna root is lifted so it stands on the ground
 
 // Elevation is a rotation about -Z through PIVOT, azimuth about +Y.
-// The dish boresight at rest (elevation 0) is local -X so a positive elevation raises it.
+// The real model's dish points at the zenith (+Y) with the joint at 0. Elevation here is the true
+// elevation above the horizon, so the joint angle is (90deg - elevation) and the dish points +X at el 0.
 export const ELEV_AXIS_SIGN = -1;
-export const BORESIGHT = [-1, 0, 0];
+export const BORESIGHT = [0, 1, 0];
+export const BEAM_START_Y = 4.3; // beam leaves the feed horn, pivot-relative along the boresight
 
 // Where the dish ends up when it faces the satellite.
 export const SAT_AZ_DEG = -62;
@@ -17,20 +20,20 @@ export const TOUR = [
   {
     id: 'plc',
     label: 'PLC',
-    anchor: [0.95, 3.15, 1.15],
-    cam: [3.4, 4.0, 4.6],
+    // grey enclosures hanging on the pedestal just under the azimuth drive (at z = +/-0.7)
+    anchor: [0.0, 3.7, 0.7],
+    cam: [-2.6, 4.2, 3.8],
   },
   {
     id: 'motors',
     label: 'Motors',
-    anchor: [0.0, 2.85, -0.1],
-    cam: [-3.6, 2.6, 3.8],
-    // second highlight (elevation motor) shown together with the first
-    extraAnchors: [[0.0, 3.54, -1.05]],
+    anchor: [0.0, 4.75, 0.0], // azimuth drive (blue unit on top of the pedestal)
+    cam: [-4.2, 5.6, 3.6],
+    extraAnchors: [[0.0, 5.05, 0.5]], // elevation drive on the yoke
   },
 ];
 
 export const CAMERA = {
-  intro: { pos: [-12.5, 3.6, 7.5], look: [0, 3.9, 0] },
-  overview: { pos: [10, 6.5, 11], look: [0, 4.5, 0] },
+  intro: { pos: [17, 4.6, 7], look: [0, 5.2, 4] },
+  overview: { pos: [-15, 9, 6], look: [0, 6.5, 2] },
 };

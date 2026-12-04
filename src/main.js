@@ -4,7 +4,7 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Lenis from 'lenis';
 import { createAntenna } from './antenna.js';
 import { createWorld } from './world.js';
-import { CAMERA, TOUR, SAT_AZ_DEG, SAT_EL_DEG } from './config.js';
+import { CAMERA, TOUR, SAT_AZ_DEG, SAT_EL_DEG, BEAM_START_Y } from './config.js';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -46,8 +46,7 @@ async function start() {
   renderer.setSize(innerWidth, innerHeight, false);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x05070f);
-  scene.fog = new THREE.Fog(0x05070f, 60, 220);
+    scene.fog = new THREE.Fog(0xe9cfb0, 80, 420);
   const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 2000);
 
   const world = createWorld();
@@ -60,13 +59,13 @@ async function start() {
   const beamMat = new THREE.MeshBasicMaterial({ color: 0x38e8ff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
   const glowMat = beamMat.clone();
   glowMat.opacity = 0.18;
-  const beamGeo = new THREE.CylinderGeometry(0.04, 0.04, 1, 8, 1, true).rotateZ(Math.PI / 2).translate(-0.5, 0, 0);
-  const glowGeo = new THREE.CylinderGeometry(0.12, 0.12, 1, 12, 1, true).rotateZ(Math.PI / 2).translate(-0.5, 0, 0);
+  const beamGeo = new THREE.CylinderGeometry(0.04, 0.04, 1, 8, 1, true).translate(0, 0.5, 0);
+  const glowGeo = new THREE.CylinderGeometry(0.12, 0.12, 1, 12, 1, true).translate(0, 0.5, 0);
   const beam = new THREE.Group();
   beam.add(new THREE.Mesh(beamGeo, beamMat), new THREE.Mesh(glowGeo, glowMat));
-  beam.scale.x = 0.0001;
+  beam.scale.y = 0.0001;
   antenna.elevation.add(beam);
-  beam.position.set(-2.2, 0, 0); // elevation group origin is the pivot; start at the feed horn
+  beam.position.set(0, BEAM_START_Y, 0); // elevation group origin is the pivot; start at the feed horn
   const BEAM_LEN = 420;
 
   // ---- tour highlight rings
@@ -171,7 +170,7 @@ async function start() {
   renderer.setAnimationLoop(() => {
     const [az, el] = debugPose || [S.az, S.el];
     antenna.setPose(az, el);
-    beam.scale.x = Math.max(0.0001, S.beam * BEAM_LEN);
+    beam.scale.y = Math.max(0.0001, S.beam * BEAM_LEN);
     camera.position.set(S.cam.px, S.cam.py, S.cam.pz);
     camera.lookAt(look.set(S.cam.lx, S.cam.ly, S.cam.lz));
     for (const r of rings) {
@@ -180,7 +179,7 @@ async function start() {
       r.mesh.scale.setScalar(s);
       r.mesh.quaternion.copy(camera.quaternion);
     }
-    world.update(S.progress, camera);
+    world.update(S.progress, camera, scene);
 
     hud.az.textContent = fmt(az);
     hud.el.textContent = (THREE.MathUtils.radToDeg(el)).toFixed(1).padStart(5, '0') + '°';

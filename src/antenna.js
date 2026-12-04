@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { PIVOT, ELEV_AXIS_SIGN, BORESIGHT } from './config.js';
+import { PIVOT, LIFT, ELEV_AXIS_SIGN, BORESIGHT } from './config.js';
 
 const BASE = import.meta.env.BASE_URL + 'models/antenna/';
 
@@ -71,7 +71,22 @@ function findPart(root, key) {
   return found;
 }
 
+function b64ToBuf(b64) {
+  const bin = atob(b64);
+  const u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return u.buffer;
+}
+
 async function loadReal() {
+  // single-file preview build: models are embedded as base64 on window.__ANTENNA
+  if (window.__ANTENNA) {
+    const loader = new GLTFLoader();
+    const [a, b, c] = await Promise.all(
+      ['pedestal', 'body', 'reflector'].map((k) => loader.parseAsync(b64ToBuf(window.__ANTENNA[k]), '')),
+    );
+    return { pedestal: a.scene, body: b.scene, reflector: c.scene };
+  }
   if (import.meta.env.VITE_PLACEHOLDER_ONLY) return null;
   const loader = new GLTFLoader();
   const single = await tryLoad(loader, BASE + 'antenna.glb');
@@ -103,6 +118,7 @@ export async function createAntenna() {
 
   const root = new THREE.Group();
   const pivot = new THREE.Vector3(...PIVOT);
+  root.position.y = LIFT;
 
   const azimuth = new THREE.Group();
   azimuth.position.copy(pivot);
@@ -122,16 +138,16 @@ export async function createAntenna() {
     azimuth,
     elevation,
     real,
-    pivot,
+    pivot: pivot.clone().add(new THREE.Vector3(0, LIFT, 0)), // world-space pivot
     setPose(azRad, elRad) {
       azimuth.rotation.y = azRad;
-      elevation.rotation.z = ELEV_AXIS_SIGN * elRad;
+      elevation.rotation.z = ELEV_AXIS_SIGN * (Math.PI / 2 - elRad);
     },
     /** world-space boresight direction for a given pose */
     boresightFor(azRad, elRad) {
       return boresight
         .clone()
-        .applyAxisAngle(new THREE.Vector3(0, 0, 1), ELEV_AXIS_SIGN * elRad)
+        .applyAxisAngle(new THREE.Vector3(0, 0, 1), ELEV_AXIS_SIGN * (Math.PI / 2 - elRad))
         .applyAxisAngle(new THREE.Vector3(0, 1, 0), azRad);
     },
   };

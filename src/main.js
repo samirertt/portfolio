@@ -46,25 +46,43 @@ async function start() {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: innerWidth > 900, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setSize(innerWidth, innerHeight, false);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.8;
 
   const scene = new THREE.Scene();
     scene.fog = new THREE.Fog(0xe9cfb0, 80, 420);
   const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.2, 20000);
 
-  const world = createWorld();
+  const world = createWorld(renderer);
   scene.add(world.group);
+  scene.environment = world.envMap;
   const antenna = await createAntenna();
   scene.add(antenna.root);
+  antenna.root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   if (!antenna.real) console.info('[portfolio] antenna GLB not found, using placeholder geometry');
 
-  // ---- signal beam: child of the elevation joint so it follows the dish
-  const beamMat = new THREE.MeshBasicMaterial({ color: 0x38e8ff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
-  const glowMat = beamMat.clone();
-  glowMat.opacity = 0.18;
-  const beamGeo = new THREE.CylinderGeometry(0.04, 0.04, 1, 8, 1, true).translate(0, 0.5, 0);
-  const glowGeo = new THREE.CylinderGeometry(0.12, 0.12, 1, 12, 1, true).translate(0, 0.5, 0);
+  // ---- signal beam: soft view-dependent glow with signal pulses travelling up it; child of the elevation joint
+  const beamUniforms = { uTime: { value: 0 }, uLen: { value: 1 } };
+  const beamMat = (amt, tint) => new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false, toneMapped: false,
+    uniforms: { ...beamUniforms, uAmt: { value: amt }, uColor: { value: new THREE.Color(tint) } },
+    vertexShader: 'varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main(){ vUv = uv; vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }',
+    fragmentShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vV; uniform float uTime; uniform float uLen; uniform float uAmt; uniform vec3 uColor;
+      void main(){
+        float rim = pow(abs(dot(normalize(vN), normalize(vV))), 2.0);
+        float w = sin(vUv.y * uLen * 0.06 - uTime * 6.0) * 0.5 + 0.5;
+        float pulse = smoothstep(0.78, 1.0, w);
+        float a = rim * (0.28 + 0.72 * pulse) * uAmt;
+        gl_FragColor = vec4(uColor * (0.7 + 1.3 * pulse), a);
+      }`,
+  });
+  const beamGeo = new THREE.CylinderGeometry(1, 1, 1, 24, 1, true).translate(0, 0.5, 0);
   const beam = new THREE.Group();
-  beam.add(new THREE.Mesh(beamGeo, beamMat), new THREE.Mesh(glowGeo, glowMat));
+  const core = new THREE.Mesh(beamGeo, beamMat(1.0, 0xbdf6ff)); core.scale.set(0.05, 1, 0.05);
+  const glow = new THREE.Mesh(beamGeo, beamMat(0.45, 0x38e8ff)); glow.scale.set(0.16, 1, 0.16);
+  beam.add(core, glow);
   beam.scale.y = 0.0001;
   antenna.elevation.add(beam);
   beam.position.set(0, BEAM_START_Y, 0); // elevation group origin is the pivot; start at the feed horn
@@ -99,7 +117,6 @@ async function start() {
   const heli = createHelicopter();
   const heliPos = antenna.pivot.clone().addScaledVector(antennaDir, HELI_D).addScaledVector(side, 9);
   heli.position.copy(heliPos);
-  heli.rotation.y = 0.5;
   scene.add(heli);
 
   const satPos = antenna.pivot.clone().addScaledVector(antennaDir, SAT_D);
@@ -112,7 +129,7 @@ async function start() {
   terrainGroup.position.set(0, 0.06, TERRAIN_Z);
   scene.add(terrainGroup);
   const spark = await createSpark();
-  terrainGroup.add(spark.rig);
+  terrainGroup.add(spark.rig, spark.dustGroup);
   if (!spark.real) console.info('[portfolio] spark.glb not found, using placeholder');
 
   const ROBOT_X0 = -40, ROBOT_X1 = 40;
@@ -124,12 +141,21 @@ async function start() {
   const followCam = (rb) => {
     const r = robotWorld(rb);
     const th = 0.25 * Math.PI + rb * 1.5 * Math.PI;
-    return [r.x + Math.cos(th) * 7, r.y + 2.8, r.z + Math.sin(th) * 7, r.x, r.y + 1.2, r.z];
+    const px = r.x + Math.cos(th) * 7, pz = r.z + Math.sin(th) * 7;
+    const fx = r.x - px, fz = r.z - pz, fl = Math.hypot(fx, fz) || 1;
+    const sh = portrait ? 0 : 1.4; // push the robot clear of the text panel on wide screens
+    return [px, r.y + 2.8, pz, r.x + (fz / fl) * sh, r.y + 1.2, r.z - (fx / fl) * sh];
   };
+
+  const portrait = innerWidth / innerHeight < 1;
+  const camIntro = portrait ? { pos: [27, 5.5, 9], look: [0, 4.6, 0] } : CAMERA.intro;
+  const camOverview = portrait ? { pos: [-23, 11, 9], look: [0, 6.2, 0] } : CAMERA.overview;
+  // smooth S-curve with a slight, quickly damped overshoot, like a real servo settling on target
+  const slewEase = (k) => { const e = k * k * k * (k * (6 * k - 15) + 10); return e + 0.014 * Math.sin(k * Math.PI * 5) * (1 - k); };
 
   // ---- animation state, driven by the scroll timeline
   const S = {
-    cam: [...CAMERA.intro.pos, ...CAMERA.intro.look],
+    cam: [...camIntro.pos, ...camIntro.look],
     az: 0, el: 0, slew: 0, beam: 0, link: 'IDLE', progress: 0, follow: 0, rb: 0,
     ring: Object.fromEntries(TOUR.map((t) => [t.id, 0])),
   };
@@ -142,7 +168,7 @@ async function start() {
 
   const tl = gsap.timeline({
     defaults: { ease: 'none' },
-    scrollTrigger: { trigger: '#scroller', start: 'top top', end: 'bottom bottom', scrub: 0.6, onUpdate: (st) => (S.progress = st.progress) },
+    scrollTrigger: { trigger: '#scroller', start: 'top top', end: 'bottom bottom', scrub: 0.5, onUpdate: (st) => (S.progress = st.progress) },
   });
 
   // camera keyframes: every move is an explicit from/to so scrubbing in any direction stays correct
@@ -170,9 +196,9 @@ async function start() {
     t += dur;
   }
   const A = t + 1; // 56
-  move(A, 7, [...CAMERA.overview.pos, ...CAMERA.overview.look]);
+  move(A, 7, [...camOverview.pos, ...camOverview.look]);
   tl.set(S, { link: 'SLEWING' }, A + 6);
-  tl.to(S, { az: targetAz, el: targetEl, slew: 1, duration: 13, ease: 'power2.inOut' }, A + 6);
+  tl.to(S, { az: targetAz, el: targetEl, slew: 1, duration: 13, ease: slewEase }, A + 6);
   show(tl, 'acquire', A + 4, A + 22);
   tl.set(S, { link: 'LOCKED' }, A + 19);
   tl.to($('lock-tag'), { opacity: 1, duration: 1 }, A + 19);
@@ -189,14 +215,18 @@ async function start() {
   tl.set(S, { link: 'CLIMB' }, 100);
   path(100, 12, (k) => linkCam(220 + (HELI_D - 50 - 220) * k), 'power1.out');
   const heliOff = new THREE.Vector3().addScaledVector(side, 17).addScaledVector(antennaDir, -5).add(new THREE.Vector3(0, 3, 0));
+  const heliYaw = Math.atan2(heliOff.x, heliOff.z); // broadside to the opening camera view
   const heliCamAt = (a) => {
     const o = heliOff.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), a);
     const p = heliPos.clone().add(o);
-    return [p.x, p.y, p.z, heliPos.x, heliPos.y, heliPos.z];
+    const fwd = heliPos.clone().sub(p).normalize();
+    const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+    const l = heliPos.clone().addScaledVector(right, portrait ? 0 : 3.5); // keeps the helicopter clear of the text panel
+    return [p.x, p.y, p.z, l.x, l.y, l.z];
   };
   move(112, 10, heliCamAt(0));
   show(tl, 'heli', 117, 148);
-  path(122, 28, (k) => heliCamAt(1.1 * k), 'none');
+  path(122, 28, (k) => heliCamAt(0.75 * k), 'none');
   move(150, 8, linkCam(HELI_D + 40));
   path(158, 12, (k) => linkCam(HELI_D + 40 + (SAT_D - 80 - (HELI_D + 40)) * k), 'power2.in');
 
@@ -229,7 +259,7 @@ async function start() {
   }
 
   // ---- scroll smoothing
-  const lenis = new Lenis({ lerp: 0.1 });
+  const lenis = new Lenis({ lerp: 0.09 });
   lenis.on('scroll', ScrollTrigger.update);
   gsap.ticker.add((time) => lenis.raf(time * 1000));
   gsap.ticker.lagSmoothing(0);
@@ -247,35 +277,50 @@ async function start() {
   onResize();
 
   const look = new THREE.Vector3();
+  const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tPos = new THREE.Vector3(), tLook = new THREE.Vector3();
+  let camInit = false;
   const clock = new THREE.Clock();
-  let lastRb = 0;
+  let prevT = 0;
+  const focus = new THREE.Vector3();
   renderer.setAnimationLoop(() => {
     const time = clock.getElapsedTime();
+    const dt = Math.min(0.05, time - prevT);
+    prevT = time;
+    const unit = S.progress * TOTAL_UNITS;
     const [az, el] = debugPose || [S.az, S.el];
     antenna.setPose(az, el);
     beam.scale.y = Math.max(0.0001, S.beam * BEAM_LEN);
+    beamUniforms.uTime.value = time;
+    for (const m of [core, glow]) { m.material.uniforms.uTime.value = time; m.material.uniforms.uLen.value = beam.scale.y; }
 
-    // camera: timeline keyframes, blended into the follow-cam once SPARK is driving
+    // camera: timeline keyframes, blended into the follow-cam once SPARK is driving, then damped for a cinematic feel
     let c = S.cam;
     if (S.follow > 0) {
       const f = followCam(S.rb);
       c = S.cam.map((v, i) => v + (f[i] - v) * S.follow);
     }
-    camera.position.set(c[0], c[1], c[2]);
-    camera.lookAt(look.set(c[3], c[4], c[5]));
+    tPos.set(c[0], c[1], c[2]);
+    tLook.set(c[3], c[4], c[5]);
+    if (!camInit) { camPos.copy(tPos); camLook.copy(tLook); camInit = true; }
+    const kk = 1 - Math.exp(-dt * 7);
+    camPos.lerp(tPos, kk);
+    camLook.lerp(tLook, kk);
+    camera.position.copy(camPos);
+    camera.lookAt(camLook);
 
     heli.userData.update(time);
-    heli.position.y = heliPos.y + Math.sin(time * 1.3) * 0.35;
-    sat.rotation.z += 0.0008;
+    heli.position.set(heliPos.x, heliPos.y + Math.sin(time * 1.1) * 0.3, heliPos.z);
+    heli.rotation.set(Math.sin(time * 0.8) * 0.025, heliYaw + Math.sin(time * 0.3) * 0.05, 0.03 + Math.sin(time * 0.9) * 0.02);
+    sat.userData.update(time);
+    sat.rotateOnAxis(new THREE.Vector3(0, 0, 1), 0.0006);
+    clouds.update(camera);
 
-    // SPARK drives along the terrain, wheels tied to distance travelled
-    const rl = robotLocal(S.rb);
-    const ahead = robotLocal(Math.min(1, S.rb + 0.002)), behind = robotLocal(Math.max(0, S.rb - 0.002));
-    spark.rig.position.copy(rl);
-    spark.rig.rotation.z = Math.atan2(ahead.y - behind.y, ahead.x - behind.x);
-    const dist = (S.rb) * (ROBOT_X1 - ROBOT_X0);
-    spark.pose(time, -dist / (WHEEL_R * SCALE));
-    lastRb = S.rb;
+    // SPARK drives along the terrain; stance, balance and dust handled in spark.update
+    spark.update(time, ROBOT_X0 + (ROBOT_X1 - ROBOT_X0) * S.rb);
+
+    // shadow follows whatever stop we are in
+    if (unit < 112) { focus.set(0, 3, 0); } else if (unit < 150) { focus.copy(heliPos); } else if (unit < 232) { focus.copy(satPos); } else { focus.copy(robotWorld(S.rb)); }
+    const half = unit < 112 ? 22 : unit < 150 ? 12 : unit < 232 ? 18 : 9;
 
     for (const r of rings) {
       const s = 1 + 0.12 * Math.sin(performance.now() / 280);
@@ -283,7 +328,7 @@ async function start() {
       r.mesh.scale.setScalar(s);
       r.mesh.quaternion.copy(camera.quaternion);
     }
-    world.update(S.progress, camera, scene);
+    world.update(S.progress, camera, scene, focus, half);
 
     hud.az.textContent = fmt(az);
     hud.el.textContent = (THREE.MathUtils.radToDeg(el)).toFixed(1).padStart(5, '0') + '°';

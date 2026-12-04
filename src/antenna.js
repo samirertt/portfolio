@@ -116,7 +116,7 @@ function cleanReflector(root) {
     g.deleteAttribute('normal');
     const welded = mergeVertices(g, 1e-3);
     o.geometry = toCreasedNormals(welded, THREE.MathUtils.degToRad(50));
-    o.material = new THREE.MeshStandardMaterial({ color: 0xe8ebee, metalness: 0.25, roughness: 0.45, side: THREE.DoubleSide });
+    o.material = new THREE.MeshStandardMaterial({ color: 0xa4a9b0, metalness: 0.3, roughness: 0.5, side: THREE.DoubleSide });
   });
 }
 

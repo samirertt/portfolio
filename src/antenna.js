@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PIVOT, LIFT, ELEV_AXIS_SIGN, BORESIGHT } from './config.js';
 
 const BASE = import.meta.env.BASE_URL + 'models/antenna/';
@@ -106,6 +107,19 @@ async function loadReal() {
   return null;
 }
 
+// The decimated reflector has noisy per-vertex normals (blotchy shading). Weld it and rebuild normals
+// with a crease angle so the dish reads as a smooth surface and the struts stay crisp.
+function cleanReflector(root) {
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const g = o.geometry.clone();
+    g.deleteAttribute('normal');
+    const welded = mergeVertices(g, 1e-3);
+    o.geometry = toCreasedNormals(welded, THREE.MathUtils.degToRad(50));
+    o.material = new THREE.MeshStandardMaterial({ color: 0xe8ebee, metalness: 0.25, roughness: 0.45, side: THREE.DoubleSide });
+  });
+}
+
 /**
  * Builds the antenna rig. Returns the root group, the two joints and whether real CAD loaded.
  *   azimuth   rotates about +Y through PIVOT (body + reflector follow)
@@ -115,6 +129,8 @@ export async function createAntenna() {
   let parts = await loadReal();
   const real = !!parts;
   if (!parts) parts = placeholder();
+
+  if (real) cleanReflector(parts.reflector);
 
   const root = new THREE.Group();
   const pivot = new THREE.Vector3(...PIVOT);

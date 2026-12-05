@@ -10,6 +10,23 @@ html, body { margin:0; background:var(--bg); color:var(--fg); font-family: Inter
 .hud { background:rgba(5,10,22,.5); padding:8px 12px; border-radius:8px; position:fixed; left:24px; bottom:24px; z-index:5; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size:12px; display:grid; gap:4px; color:var(--dim); }
 .hud div { display:flex; gap:12px; } .hud span { width:34px; } .hud b { color:var(--accent); font-weight:500; }
 #loading { position:fixed; inset:0; display:grid; place-items:center; background:var(--bg); z-index:20; letter-spacing:.3em; font-size:12px; color:var(--dim); transition:opacity .6s; }
+#loading .cd { text-align:center; font-family: ui-monospace, Menlo, Consolas, monospace; }
+#cd-num { font-size:clamp(44px,10vw,92px); letter-spacing:.12em; color:var(--fg); }
+#cd-sub { margin-top:10px; letter-spacing:.3em; text-transform:uppercase; font-size:12px; color:var(--accent); }
+.cd-bar { width:min(260px,60vw); height:2px; background:#ffffff18; margin:22px auto 0; } .cd-bar i { display:block; height:100%; width:0; background:var(--accent); }
+.topr { display:flex; gap:18px; align-items:center; }
+#sound-btn { background:none; border:1px solid #ffffff30; color:#dfe8f5; border-radius:99px; padding:4px 12px; font:inherit; letter-spacing:.1em; cursor:pointer; pointer-events:auto; }
+#sound-btn[aria-pressed=true] { border-color:var(--accent); color:var(--accent); }
+#steps { position:fixed; left:50%; top:60px; transform:translateX(-50%); z-index:6; pointer-events:none; display:flex; gap:6px; opacity:0; transition:opacity .4s; font:11px ui-monospace,Menlo,monospace; letter-spacing:.12em; text-transform:uppercase; }
+#steps span { padding:5px 10px; border-radius:99px; background:rgba(5,10,22,.55); border:1px solid #ffffff22; color:var(--dim); transition:all .3s; }
+#steps span.on { color:var(--bg); background:var(--accent); border-color:var(--accent); }
+#depth { position:fixed; right:24px; bottom:24px; z-index:6; pointer-events:none; opacity:0; transition:opacity .4s; background:rgba(5,10,22,.6); padding:6px; border-radius:8px; border:1px solid #38e8ff44; }
+#depth canvas { display:block; width:192px; height:108px; image-rendering:pixelated; border-radius:4px; }
+#depth small { display:block; margin-top:4px; font:10px ui-monospace,Menlo,monospace; letter-spacing:.15em; color:var(--accent); text-transform:uppercase; }
+body::after { content:''; position:fixed; inset:0; z-index:4; pointer-events:none; background:radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(2,4,10,.38) 100%); }
+html.classic-view body::after { display:none; }
+#reentry { position:fixed; inset:0; z-index:4; pointer-events:none; opacity:0; background:radial-gradient(ellipse at 50% 60%, transparent 35%, #ff7a2a66 70%, #ffd29acc 100%); mix-blend-mode:screen; }
+#poke { position:fixed; left:50%; bottom:5vh; transform:translateX(-50%); z-index:6; pointer-events:none; opacity:0; transition:opacity .4s; padding:8px 16px; border-radius:99px; background:rgba(5,10,22,.6); border:1px solid #38e8ff55; color:var(--accent); font:12px ui-monospace,Menlo,monospace; letter-spacing:.15em; text-transform:uppercase; white-space:nowrap; }
 #loading.done { opacity:0; pointer-events:none; }
 
 .scroller { position:relative; height:2640vh; z-index:2; pointer-events:none; }
@@ -29,7 +46,7 @@ html, body { margin:0; background:var(--bg); color:var(--fg); font-family: Inter
 .classic h1 { font-size:48px; margin:0 0 12px; } .classic h2 { margin-top:40px; font-size:22px; }
 .classic p { color:#c3cddb; }
 html.classic-view { overflow:auto; }
-html.classic-view #stage, html.classic-view .scroller, html.classic-view .hud, html.classic-view .progress, html.classic-view #loading { display:none; }
+html.classic-view #stage, html.classic-view .scroller, html.classic-view .hud, html.classic-view #poke, html.classic-view #steps, html.classic-view #depth, html.classic-view #reentry, html.classic-view .progress, html.classic-view #loading { display:none; }
 html.classic-view .classic { display:block; }
 /* Visually hidden for the 3D view but still in the DOM for crawlers and screen readers */
 html:not(.classic-view) .classic { display:block; position:absolute; left:-9999px; width:1px; height:1px; overflow:hidden; }
@@ -37,6 +54,9 @@ html:not(.classic-view) .classic { display:block; position:absolute; left:-9999p
 @media (max-width: 700px), (max-aspect-ratio: 1/1) {
   .top { padding:14px 16px; }
   .progress { right:8px; }
+  #poke { bottom:auto; top:236px; }
+  #steps { top:198px; font-size:10px; gap:4px; } #steps span { padding:4px 7px; }
+  #depth { right:10px; top:48px; bottom:auto; padding:4px; } #depth canvas { width:132px; height:74px; }
   .hud { left:16px; bottom:auto; top:48px; font-size:11px; }
   .panel { left:0 !important; right:0 !important; width:auto; max-width:none; top:auto !important; bottom:0 !important; transform:none !important; background:linear-gradient(transparent, #05070fe6 35%); backdrop-filter:none; border-radius:0; padding:48px 20px 6vh; text-align:left; }
   

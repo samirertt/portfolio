@@ -11,6 +11,8 @@ import { CAMERA, TOUR, SAT_AZ_DEG, SAT_EL_DEG, BEAM_START_Y, SAT_D, HELI_D, TERR
 gsap.registerPlugin(ScrollTrigger);
 
 const html = document.documentElement;
+import { createSound } from './sound.js';
+import { planRoute, createAutonomy } from './autonomy.js';
 const $ = (id) => document.getElementById(id);
 const deg = THREE.MathUtils.degToRad;
 
@@ -22,6 +24,18 @@ function webglOK() {
     return false;
   }
 }
+
+// launch countdown on the loading screen (a minimum of ~2.6 s, so it reads as a sequence, not a flicker)
+const CD_MS = 2600, cdT0 = performance.now();
+const CD_STEPS = ['Systems check', 'Antenna power', 'Link armed', 'Liftoff'];
+const cdTimer = setInterval(() => {
+  const k = Math.min(1, (performance.now() - cdT0) / CD_MS);
+  const n = Math.max(0, 3 - Math.floor(k * 3.999));
+  const num = $('cd-num'); if (!num) { clearInterval(cdTimer); return; }
+  num.textContent = 'T−0' + n; $('cd-sub').textContent = CD_STEPS[3 - n]; $('cd-bar').style.width = k * 100 + '%';
+  if (k >= 1) clearInterval(cdTimer);
+}, 60);
+const cdDone = () => new Promise((r) => setTimeout(r, Math.max(0, CD_MS - (performance.now() - cdT0))));
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 $('classic-link').addEventListener('click', (e) => {
@@ -129,14 +143,21 @@ async function start() {
   const terrainGroup = createTerrain();
   terrainGroup.position.set(0, 0.06, TERRAIN_Z);
   scene.add(terrainGroup);
+  // far ground skirt so the terrain patch has no visible edge when we come down from above
+  const skirt = new THREE.Mesh(new THREE.CircleGeometry(1200, 48), new THREE.MeshStandardMaterial({ color: 0x54563d, roughness: 1 }));
+  skirt.rotation.x = -Math.PI / 2; skirt.position.set(0, -0.25, TERRAIN_Z); skirt.receiveShadow = true;
+  scene.add(skirt);
   const spark = await createSpark();
   terrainGroup.add(spark.rig, spark.dustGroup);
   if (!spark.real) console.info('[portfolio] spark.glb not found, using placeholder');
 
   const ROBOT_X0 = -40, ROBOT_X1 = 40;
+  const route = planRoute(); // path through the stones; SPARK follows it
+  const autonomy = createAutonomy({ renderer, scene, spark, parent: terrainGroup, route });
+  terrainGroup.add(autonomy.group);
   const robotLocal = (rb) => {
-    const x = ROBOT_X0 + (ROBOT_X1 - ROBOT_X0) * rb;
-    return new THREE.Vector3(x, terrainHeight(x, 0), 0);
+    const x = ROBOT_X0 + (ROBOT_X1 - ROBOT_X0) * rb, z = route.zAt(x);
+    return new THREE.Vector3(x, terrainHeight(x, z), z);
   };
   const robotWorld = (rb) => robotLocal(rb).add(new THREE.Vector3(0, 0.06, TERRAIN_Z));
   const followCam = (rb) => {
@@ -144,8 +165,8 @@ async function start() {
     const th = 0.25 * Math.PI + rb * 1.5 * Math.PI;
     const px = r.x + Math.cos(th) * 7, pz = r.z + Math.sin(th) * 7;
     const fx = r.x - px, fz = r.z - pz, fl = Math.hypot(fx, fz) || 1;
-    const sh = portrait ? 0 : 1.4; // push the robot clear of the text panel on wide screens
-    return [px, r.y + 2.8, pz, r.x + (fz / fl) * sh, r.y + 1.2, r.z - (fx / fl) * sh];
+    const sh = portrait ? 0 : 2.3; // push the robot clear of the text panel on wide screens
+    return [px, r.y + 2.8, pz, r.x - (fz / fl) * sh, r.y + 1.2, r.z + (fx / fl) * sh];
   };
 
   const portrait = innerWidth / innerHeight < 1;
@@ -157,7 +178,7 @@ async function start() {
   // ---- animation state, driven by the scroll timeline
   const S = {
     cam: [...camIntro.pos, ...camIntro.look],
-    az: 0, el: 0, slew: 0, beam: 0, heliFlight: 0, heliAdv: 0, link: 'IDLE', progress: 0, follow: 0, rb: 0,
+    az: 0, el: 0, slew: 0, beam: 0, heliFlight: 0, heliAdv: 0, reentry: 0, aut: 0, link: 'IDLE', progress: 0, follow: 0, rb: 0,
     ring: Object.fromEntries(TOUR.map((t) => [t.id, 0])),
   };
 
@@ -203,6 +224,7 @@ async function start() {
   show(tl, 'acquire', A + 4, A + 22);
   tl.set(S, { link: 'LOCKED' }, A + 19);
   tl.to($('lock-tag'), { opacity: 1, duration: 1 }, A + 19);
+  tl.call(() => sound.lock(), [], A + 19);
   tl.to($('lock-tag'), { opacity: 0, duration: 1 }, A + 22);
 
   const L = A + 21; // 77: beam grows, camera flies along it
@@ -258,11 +280,18 @@ async function start() {
 
   // ===== Stop 4: back down to Earth, SPARK (230..330)
   tl.set(S, { link: 'RE-ENTRY' }, 230);
-  move(230, 25, followCam(0), 'power2.inOut');
+  // re-entry: drop out of orbit to a high point above the landing site, glow and shake, then ease down to the robot
+  const hiPoint = (() => { const r = robotWorld(0); return [r.x + 120, r.y + 300, r.z + 330, r.x, r.y + 20, r.z]; })();
+  move(228, 14, hiPoint, 'power2.in');
+  tl.to(S, { reentry: 1, duration: 6, ease: 'power1.in' }, 232);
+  tl.to(S, { reentry: 0, duration: 12, ease: 'power1.out' }, 240);
+  move(242, 16, followCam(0), 'power2.out');
   tl.set(S, { link: 'BALANCING' }, 255);
   tl.to(S, { follow: 1, duration: 2 }, 253);
   tl.to(S, { rb: 1, duration: 70, ease: 'none' }, 255);
-  show(tl, 'spark', 258);
+  show(tl, 'spark', 258, 283);
+  tl.to(S, { aut: 4, duration: 52, ease: 'none' }, 268);
+  show(tl, 'auto', 285);
   tl.set({}, {}, TOTAL_UNITS);
 
   // ---- debug sliders: ?debug
@@ -282,7 +311,7 @@ async function start() {
   gsap.ticker.add((time) => lenis.raf(time * 1000));
   gsap.ticker.lagSmoothing(0);
 
-  const hud = { az: $('hud-az'), el: $('hud-el'), err: $('hud-err'), link: $('hud-link'), bar: $('progress-bar') };
+  const hud = { az: $('hud-az'), el: $('hud-el'), err: $('hud-err'), link: $('hud-link'), alt: $('hud-alt'), rng: $('hud-rng'), rngL: $('hud-rng-l'), bar: $('progress-bar') };
   const fmt = (r) => (((THREE.MathUtils.radToDeg(r) % 360) + 360) % 360).toFixed(1).padStart(5, '0') + '°';
 
   function onResize() {
@@ -297,6 +326,31 @@ async function start() {
 
   const look = new THREE.Vector3();
   const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tPos = new THREE.Vector3(), tLook = new THREE.Vector3();
+  // ---- optional sound (off by default) and the poke interaction
+  const sound = createSound();
+  const soundBtn = $('sound-btn');
+  soundBtn.addEventListener('click', () => { const on = sound.toggle(); soundBtn.textContent = on ? 'Sound on' : 'Sound off'; soundBtn.setAttribute('aria-pressed', on); });
+  const pokeEl = $('poke');
+  const stepEls = [...document.querySelectorAll('#steps span')];
+  const ray = new THREE.Raycaster();
+  let pokes = 0, down = null;
+  const pokeLive = () => S.progress * TOTAL_UNITS >= 260 && S.follow > 0.9;
+  addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+  addEventListener('pointerup', (e) => {
+    if (!down || !pokeLive()) { down = null; return; }
+    const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), dur = performance.now() - down.t; down = null;
+    if (moved > 12 || dur > 450 || e.target.closest?.('a,button')) return;
+    ray.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera);
+    spark.rig.updateMatrixWorld(true);
+    const hit = ray.intersectObject(spark.hit, false)[0];
+    if (!hit) return;
+    const c = spark.hit.getWorldPosition(new THREE.Vector3());
+    const dir = Math.sign(c.x - hit.point.x) || 1;
+    spark.poke(dir, Math.min(1.4, 0.7 + 0.15 * Math.min(pokes, 4)));
+    pokes++; sound.poke();
+    pokeEl.textContent = 'Whoa! Balancing…'; pokeEl.dataset.state = 'busy';
+  });
+
   let camInit = false;
   const clock = new THREE.Clock();
   let prevT = 0, frame = 0;
@@ -340,13 +394,19 @@ async function start() {
     clouds.update(camera);
 
     // SPARK drives along the terrain; stance, balance and dust handled in spark.update
-    spark.update(time, ROBOT_X0 + (ROBOT_X1 - ROBOT_X0) * S.rb);
+    {
+      const rx = ROBOT_X0 + (ROBOT_X1 - ROBOT_X0) * S.rb;
+      spark.update(time, rx, route.zAt(rx), route.yawAt(rx));
+      const rp = spark.rig.position;
+      autonomy.update(time, S.aut, rp.x, rp.z, route.yawAt(rp.x), rp.y);
+    }
 
     // only draw what the current stop can see
     heli.visible = unit > 85 && unit < 172;
     clouds.group.visible = unit > 78 && unit < 180;
     sat.visible = unit > 150 && unit < 240;
     terrainGroup.visible = unit > 205;
+    skirt.visible = unit > 205 && camera.position.y < 420;
     frame++;
 
     // shadow follows whatever stop we are in
@@ -367,10 +427,38 @@ async function start() {
     hud.err.textContent = ['SLEWING', 'LOCKED', 'TRACKING'].includes(S.link) ? err.toFixed(2) + '°' : '--';
     hud.link.textContent = S.link;
     hud.bar.style.height = S.progress * 100 + '%';
+    // altitude above ground and slant range to the satellite (GEO-scaled), or SPARK's lean angle at the last stop
+    const altKm = Math.max(0, camera.position.y - 6) * 33.7;
+    hud.alt.textContent = altKm < 0.05 ? '0 km' : altKm < 100 ? altKm.toFixed(1) + ' km' : Math.round(altKm).toLocaleString('en-US') + ' km';
+    if (unit >= 258) {
+      const bal = spark.balance();
+      hud.rngL.textContent = 'TILT';
+      hud.rng.textContent = (-THREE.MathUtils.radToDeg(bal.tilt)).toFixed(1) + '°';
+    } else {
+      hud.rngL.textContent = 'RNG';
+      hud.rng.textContent = unit < 30 ? '--' : Math.round(camera.position.distanceTo(satPos) * 29.5).toLocaleString('en-US') + ' km';
+    }
+    $('reentry').style.opacity = S.reentry * 0.8;
+    if (S.reentry > 0.02) camera.rotation.z += (Math.random() - 0.5) * 0.012 * S.reentry;
+    // autonomy step chips and depth image
+    $('steps').style.opacity = S.aut > 0.02 ? 1 : 0;
+    $('depth').style.opacity = S.aut > 1.05 ? 1 : 0;
+    stepEls.forEach((el, i) => el.classList.toggle('on', Math.floor(Math.min(3.999, S.aut)) === i && S.aut > 0.02));
+    // poke prompt
+    const live = pokeLive();
+    pokeEl.style.opacity = live ? 1 : 0;
+    if (live) {
+      const bal = spark.balance();
+      if (pokes && bal.quiet > 0.3 && pokeEl.dataset.state === 'busy') {
+        pokeEl.textContent = 'Recovered in ' + Math.max(0.1, bal.since - bal.quiet).toFixed(1) + ' s. Poke again'; pokeEl.dataset.state = 'ok'; sound.recovered();
+      }
+    }
+    sound.mix(Math.min(1, altKm / 3000), unit >= 255 ? Math.min(1, Math.abs(S.rb > 0 && S.rb < 1 ? 1 : 0) * 0.6) : 0);
     renderer.render(scene, camera);
   });
 
+  await cdDone();
   $('loading').classList.add('done');
   setTimeout(() => $('loading')?.remove(), 800);
-  window.__portfolio = { S, tl, antenna, camera, spark, heli, renderer };
+  window.__portfolio = { sound, S, tl, antenna, camera, spark, heli, renderer };
 }

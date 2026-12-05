@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { groundTexture, detailTexture, concreteTexture, radialFade, earthTexture, fbm } from './textures.js';
+import { groundTexture, detailTexture, concreteTexture, radialFade, earthTexture, earthCloudTexture, fbm } from './textures.js';
 
 export const SUN_DIR = new THREE.Vector3(0.7, 0.3, 0.35).normalize();
 
@@ -73,6 +73,15 @@ export function createWorld(renderer) {
   earth.rotation.x = -Math.PI / 2;
   earth.position.y = -6000.8;
   group.add(earth);
+
+  // drifting cloud shell above the surface: parallax against the land and a softer, more lived-in Earth
+  const cloudShell = new THREE.Mesh(
+    new THREE.SphereGeometry(6000 * 1.005, 96, 48),
+    new THREE.MeshStandardMaterial({ map: earthCloudTexture(), transparent: true, roughness: 1, metalness: 0, depthWrite: false }),
+  );
+  cloudShell.rotation.x = -Math.PI / 2;
+  cloudShell.position.copy(earth.position);
+  group.add(cloudShell);
 
   const atmoMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
@@ -164,6 +173,8 @@ export function createWorld(renderer) {
       far.position.copy(camera.position); near.position.copy(camera.position);
       far.rotation.y = progress * 0.15; near.rotation.y = progress * 0.3;
       atmoMat.uniforms.uAmt.value = smooth(y, 150, 900);
+      cloudShell.rotation.z = progress * 0.35;
+      cloudShell.visible = y > 300;
       ridgeMat.opacity = (1 - smooth(y, 40, 600)) * day;
       ridge.visible = ridgeMat.opacity > 0.01;
       ridge.position.x = camera.position.x * 0.0; // ridge stays around the origin

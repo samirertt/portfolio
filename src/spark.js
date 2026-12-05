@@ -302,38 +302,72 @@ export async function createSpark() {
     return m;
   };
 
-  const st = { pitch: 0, roll: 0, lastX: null, wheel: 0, t: 0, base: null, aL: 0.7, aR: 0.7, velX: 0 };
+  const st = { pitch: 0, roll: 0, lastX: null, wheel: 0, t: 0, base: null, aL: 0.7, aR: 0.7, velX: 0, th: 0, om: 0, px: 0, pv: 0, rl: 0, rv: 0, cr: 0, cv: 0, poked: 0, quiet: 0 };
+  // invisible tap target around the whole robot, so a finger can hit it from far away
+  const hit = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 8), new THREE.MeshBasicMaterial({ visible: false }));
+  hit.position.set(0, 0.42, 0);
+  rig.add(hit);
   return {
-    rig, real, dustGroup, torso, lidar: j.lidar,
+    rig, real, dustGroup, torso, lidar: j.lidar, hit,
+    /** shove the robot along x (dir +1/-1); the balance controller then has to catch it */
+    poke(dir, strength = 1) {
+      st.om += dir * (1.0 + 0.8 * strength);
+      st.rv += (Math.random() - 0.5) * 3 + dir * 0.6;
+      st.cv -= 2.2 * strength; // legs flex to absorb the hit
+      st.poked = st.t; st.quiet = 0;
+      for (let i = 0; i < 10; i++) {
+        const s = dust[dustI++ % dust.length];
+        s.userData = { life: 1, vx: -dir * (0.6 + Math.random()), vy: 0.4 + Math.random() * 0.5 };
+        s.position.set(st.lastX + (Math.random() - 0.5) * 0.4, terrainHeight(st.lastX, st.z0 || 0) + 0.15, (st.z0 || 0) + (Math.random() - 0.5) * 0.6);
+      }
+    },
+    /** 0 when settled, grows with the current disturbance; recoveredAt is set once it has settled after a poke */
+    balance: () => ({ tilt: st.th, active: Math.abs(st.th) + Math.abs(st.om) * 0.15, since: st.t - st.poked, poked: st.poked > 0, quiet: st.quiet }),
     /** time in seconds, x = local terrain x of the robot. Positions the rig on the terrain and runs the stance controller. */
-    update(time, x) {
+    update(time, x, z0 = 0, yaw = 0) {
       const dt = Math.min(0.05, time - st.t) || 0.016;
-      st.t = time;
+      st.t = time; st.z0 = z0;
+      // wheeled-biped balance: inverted pendulum on the axle, PD on lean angle drives the wheels under the body
+      {
+        const G = 20, A = 2, Kp = 34, Kd = 5.5, h = dt / 3;
+        for (let i = 0; i < 3; i++) {
+          const ax = Kp * st.th + Kd * st.om + 2 * st.px + 3 * st.pv;
+          st.om += (G * Math.sin(st.th) - A * ax) * h;
+          st.th += st.om * h;
+          st.pv += ax * h;
+          st.px += st.pv * h;
+          st.rv += (-38 * st.rl - 5 * st.rv) * h; st.rl += st.rv * h; // roll wobble
+          st.cv += (-70 * st.cr - 7 * st.cv) * h; st.cr += st.cv * h; // leg compression spring
+        }
+        st.quiet = Math.abs(st.th) + Math.abs(st.om) * 0.15 < 0.012 ? st.quiet + dt : 0;
+      }
+      x += st.px * SCALE;
       if (st.lastX === null) st.lastX = x;
       const dx = x - st.lastX;
       st.lastX = x;
       st.velX += (dx / dt - st.velX) * (1 - Math.exp(-dt * 6));
       st.wheel += dx / Rw; // rolling without slipping
 
-      const cL = wheelCentre(x, zOff), cR = wheelCentre(x, -zOff); // body is turned 180 deg: left leg is on +z
+      const sy = Math.sin(yaw), cy = Math.cos(yaw);
+      const cL = wheelCentre(x + zOff * sy, z0 + zOff * cy), cR = wheelCentre(x - zOff * sy, z0 - zOff * cy); // body is turned 180 deg: left leg is on +z
       const cAvg = (cL + cR) / 2;
-      const slope = (terrainHeight(x + 1.0, 0) - terrainHeight(x - 1.0, 0)) / 2.0;
+      const slope = (terrainHeight(x + cy, z0 - sy) - terrainHeight(x - cy, z0 + sy)) / 2.0;
       // torso reference height follows the ground slowly, so each leg has to absorb the bumps on its own side
       const target = cAvg - Rw;
       if (st.base === null) st.base = target;
       st.base += (target - st.base) * (1 - Math.exp(-dt * 3.2));
       const base = st.base;
       st.pitch += (Math.atan(slope) * 0.3 - st.pitch) * (1 - Math.exp(-dt * 3));
-      st.roll += (Math.atan((terrainHeight(x, zOff) - terrainHeight(x, -zOff)) / (2 * zOff)) * 0.2 - st.roll) * (1 - Math.exp(-dt * 3));
+      st.roll += (Math.atan((terrainHeight(x + zOff * sy, z0 + zOff * cy) - terrainHeight(x - zOff * sy, z0 - zOff * cy)) / (2 * zOff)) * 0.2 - st.roll) * (1 - Math.exp(-dt * 3));
       // balance controller: small corrective pitch oscillation, lean into the motion
       const moving = Math.min(1, Math.abs(st.velX) / 2);
       const wob = 0.012 * Math.sin(time * 2.1) + 0.005 * Math.sin(time * 5.3 + 1) + 0.008 * Math.sin(time * 9.0) * moving;
       const lean = Math.max(-0.08, Math.min(0.08, st.velX * 0.012));
-      rig.position.set(x, base, 0);
-      rig.rotation.set(-st.roll, 0, st.pitch + wob - lean);
+      rig.position.set(x, base, z0);
+      rig.rotation.set(-st.roll + st.rl * 0.6, yaw, st.pitch + wob - lean - st.th);
 
       // independent legs: each wheel's centre height sets that leg's hip/knee angle
-      const aNom = 0.7;
+      const aNom = 0.7 + THREE.MathUtils.clamp(-st.cr, -0.25, 0.35);
       const T = WHEEL_R + LEG * Math.cos(aNom);
       torso.position.y = T;
       const need = (c) => THREE.MathUtils.clamp((T - (c - base) / SCALE) / LEG, 0.3, 1);
@@ -352,7 +386,7 @@ export async function createSpark() {
         for (const zz of [-zOff, zOff]) {
           const s = dust[dustI++ % dust.length];
           s.userData = { life: 1, vx: -0.4 - Math.random() * 0.4, vy: 0.3 + Math.random() * 0.3 };
-          s.position.set(x - 0.35 + (Math.random() - 0.5) * 0.3, terrainHeight(x, zz) + 0.12, zz + (Math.random() - 0.5) * 0.2);
+          s.position.set(x - 0.35 + (Math.random() - 0.5) * 0.3, terrainHeight(x, z0 + zz) + 0.12, z0 + zz + (Math.random() - 0.5) * 0.2);
         }
       }
       for (const s of dust) {

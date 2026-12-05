@@ -13,7 +13,7 @@
 
   <header class="top">
     <span class="brand">SAMIR ERTÜRK</span>
-    <a class="skip" href="#classic" id="classic-link">Classic view</a>
+    <span class="topr"><button id="sound-btn" type="button" aria-pressed="false">Sound off</button><a class="skip" href="#classic" id="classic-link">Classic view</a></span>
   </header>
 
   <div class="progress" aria-hidden="true"><i id="progress-bar"></i></div>
@@ -23,9 +23,15 @@
     <div><span>EL</span><b id="hud-el">000.0°</b></div>
     <div><span>ERR</span><b id="hud-err">--</b></div>
     <div><span>LINK</span><b id="hud-link">IDLE</b></div>
+    <div><span>ALT</span><b id="hud-alt">0 km</b></div>
+    <div><span id="hud-rng-l">RNG</span><b id="hud-rng">--</b></div>
   </aside>
 
-  <div id="loading">Loading<span id="loading-note"></span></div>
+  <div id="loading"><div class="cd"><div id="cd-num">T−03</div><div id="cd-sub">Systems check</div><div class="cd-bar"><i id="cd-bar"></i></div></div></div>
+  <div id="reentry" aria-hidden="true"></div>
+  <div id="steps" aria-hidden="true"><span>1 LiDAR</span><span>2 Depth</span><span>3 Costmap</span><span>4 Plan</span></div>
+  <div id="depth" aria-hidden="true"><canvas id="depth-img" width="96" height="54"></canvas><small>Depth camera</small></div>
+  <div id="poke" aria-live="polite">Tap SPARK to poke it</div>
 
   <main id="scroller" class="scroller">
     <section class="panel intro" data-panel="intro">
@@ -78,6 +84,13 @@
       <h2>SPARK</h2>
       <p>A wheeled balancing biped robot. Hips, knees and wheels all move.</p>
       <p>Placeholder text. What SPARK is and what I built will go here.</p>
+    </section>
+
+    <section class="panel side" data-panel="auto">
+      <p class="kicker">SPARK · Autonomy</p>
+      <h2>Seeing, mapping, planning</h2>
+      <p>A LiDAR scans the ground and a depth camera adds a 3D view. They fuse into a costmap, and a planner threads a path through the rocks.</p>
+      <p>Placeholder text. What I built on the autonomy stack will go here.</p>
     </section>
   </main>
 

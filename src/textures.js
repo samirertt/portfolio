@@ -181,3 +181,21 @@ export function earthTexture() {
     return [mix(c[0], 255, w), mix(c[1], 255, w), mix(c[2], 255, w)];
   }, { repeat: false, w: W, h: H });
 }
+
+/** soft cloud cover for a thin shell around the planet (RGBA, tiles in longitude) */
+export function earthCloudTexture() {
+  const W = 1024, H = 512, c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d'), img = g.createImageData(W, H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const u = x / W, v = y / H;
+    const n = fbm(u * 8, v * 5, 6, 8) * 0.75 + fbm(u * 24 + 4, v * 14, 3) * 0.25;
+    const a = Math.min(1, Math.max(0, (n - 0.5) * 3.2));
+    const o = (y * W + x) * 4;
+    img.data[o] = 250; img.data[o + 1] = 252; img.data[o + 2] = 255; img.data[o + 3] = a * 235;
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 4;
+  return t;
+}

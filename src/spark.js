@@ -216,68 +216,63 @@ export async function createSpark() {
   }
   if (!torso) torso = placeholderSpark();
 
-  // materials by part: painted shell, rubber tyres, machined rims, black sensors
-  const shellMat = new THREE.MeshPhysicalMaterial({ color: 0xe9ecef, roughness: 0.38, metalness: 0.1, clearcoat: 0.7, clearcoatRoughness: 0.2 });
-  const tyreMat = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.92, metalness: 0 });
-  const rimMat = new THREE.MeshStandardMaterial({ color: 0x9aa1ab, roughness: 0.35, metalness: 0.85 });
-  const legMat = new THREE.MeshStandardMaterial({ color: 0x3a4049, roughness: 0.42, metalness: 0.75 });
-  const lidarMat = new THREE.MeshStandardMaterial({ color: 0x23272d, roughness: 0.5, metalness: 0.5 });
-  if (real) {
-    torso.traverse((o) => {
-      if (!o.isMesh) return;
-      o.castShadow = true; o.receiveShadow = true;
-      const nm = o.name;
-      if (nm.startsWith('waist')) o.material = shellMat;
-      else if (nm.includes('tyre')) o.material = tyreMat;
-      else if (nm.includes('rim')) o.material = rimMat;
-      else if (nm.includes('hip') || nm.includes('shin')) o.material = legMat;
-      else if (nm === 'lidar') o.material = lidarMat;
-    });
-  } else {
-    torso.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  }
+  // Colours are the as-built URDF/CAD ones carried in spark.glb (body pale blue-white, grey hubs, dark tyres);
+  // only the sensors are re-coloured, because the GLB tags the lidar with its MJCF debug orange.
+  const lidarMat = new THREE.MeshStandardMaterial({ color: 0x1b1e23, roughness: 0.45, metalness: 0.5 });
+  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x050608, roughness: 0.08, metalness: 0.2, clearcoat: 1 });
+  const bezelMat = new THREE.MeshStandardMaterial({ color: 0x8e949c, roughness: 0.35, metalness: 0.85 });
+  torso.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = true; o.receiveShadow = true;
+    if (real && o.name === 'lidar') o.material = lidarMat;
+    else if (o.material && o.material.isMeshStandardMaterial) o.material.envMapIntensity = 1.1;
+  });
 
+  // The robot's front is -x of the model (the D435 sits on the front face, X points out of it in the thesis figure
+  // "Coordinate axes and model definition"). Turn the whole body by 180 deg so the front leads along +x travel.
   const rig = new THREE.Group();
-  rig.add(torso);
+  const flip = new THREE.Group();
+  flip.rotation.y = Math.PI;
+  flip.add(torso);
+  rig.add(flip);
   const n = (k) => torso.getObjectByName(k);
   const j = { hipL: n('hip_left'), hipR: n('hip_right'), shinL: n('shin_left'), shinR: n('shin_right'), wheelL: n('wheel_left'), wheelR: n('wheel_right'), lidar: n('lidar'), mount: n('sensor_mount') };
 
-  // ---- sensors at their as-built place. The CAD shell tops out only ~0.09 m above the hip axis, so the URDF's
-  // lidar offset floats it in mid air. Seat the lidar on the shell top (x unchanged) on a short mast, as in
-  // spark_6motor.xml, and add the stereo camera on its rear arm (also from that file).
+  // ---- sensors. URDF: lidar at x +0.065 behind centre, camera on the front face (x -0.22 in the URDF body frame).
+  // The CAD shell is lower than the URDF torso, so the lidar is seated on the shell top at its x, and the depth
+  // camera is set into the front face of the shell.
   const sensors = new THREE.Group();
   torso.add(sensors);
+  torso.updateMatrixWorld(true);
+  const torsoInv = new THREE.Matrix4().copy(torso.matrixWorld).invert();
+  const shell = new THREE.Box3();
+  torso.traverse((o) => { if (o.isMesh && o.name.startsWith('waist')) shell.expandByObject(o); });
+  shell.applyMatrix4(torsoInv); // torso frame
   if (real && j.lidar) {
-    rig.updateMatrixWorld(true);
-    const torsoY = torso.position.y;
-    const shell = new THREE.Box3();
-    torso.traverse((o) => { if (o.isMesh && o.name.startsWith('waist')) shell.expandByObject(o); });
-    const lb = new THREE.Box3().setFromObject(j.lidar);
-    const shellTop = shell.max.y - torsoY; // torso frame
-    const lidarBottom = lb.min.y - torsoY, lidarY = j.lidar.getWorldPosition(new THREE.Vector3()).y - torsoY;
-    const seat = shellTop + 0.016; // rests just above the shell on its mast flange
-    const dy = seat - lidarBottom;
-    j.lidar.parent.position.y += dy; // sensor_mount carries the lidar; shift it down onto the shell
+    const lb = new THREE.Box3().setFromObject(j.lidar).applyMatrix4(torsoInv);
+    const dy = shell.max.y + 0.002 - lb.min.y;
+    j.lidar.parent.position.y += dy; // sensor_mount carries the lidar; seat it on the shell top
     j.lidar.rotation.set(0, 0, 0); // fixed, does not spin
-    const lx = lb.getCenter(new THREE.Vector3()).x;
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.011, Math.max(0.02, seat - (shellTop - 0.04)), 12), legMat);
-    mast.position.set(lx, (seat + shellTop - 0.04) / 2, 0);
-    sensors.add(mast);
-    const flange = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.006, 24), legMat);
-    flange.position.set(lx, seat - 0.003, 0);
-    sensors.add(flange);
-    console.info('[portfolio] spark lidar seated', { shellTop, lidarBottom, dy, lidarY });
+    console.info('[portfolio] spark shell', shell.min.toArray(), shell.max.toArray(), 'lidar dy', dy);
   }
-  // camera arm and stereo camera (rear, per spark_6motor.xml: arm at x -0.135, camera at x -0.22)
-  const camY = 0.105;
-  const arm1 = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.06, 10), legMat); arm1.position.set(-0.135, camY - 0.03, 0);
-  const arm2 = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.09, 10), legMat); arm2.rotation.z = Math.PI / 2; arm2.position.set(-0.175, camY, 0);
-  const camBody = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.12), lidarMat); camBody.position.set(-0.225, camY, 0);
-  sensors.add(arm1, arm2, camBody);
-  for (const z of [-0.03, 0.03]) {
-    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.012, 16), new THREE.MeshStandardMaterial({ color: 0x07090c, roughness: 0.1, metalness: 0.4 }));
-    lens.rotation.z = Math.PI / 2; lens.position.set(-0.252, camY, z);
-    sensors.add(lens);
+  {
+    // Intel D435IF: 90 x 25 x 25 mm bar in a recess of the front face, lenses left and right, IR projector between
+    const cy = shell.min.y + (shell.max.y - shell.min.y) * 0.34;
+    const fx = shell.min.x + 0.018;
+    const cam = new THREE.Group();
+    cam.position.set(fx, cy, 0);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.098), lidarMat); body.position.x = 0.0;
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.022, 0.088), glassMat); plate.position.x = -0.0155;
+    cam.add(body, plate);
+    for (const z of [-0.036, 0.036, 0.0]) {
+      const r = z === 0 ? 0.0055 : 0.0085;
+      const ring = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.0025, r + 0.0025, 0.002, 20), bezelMat);
+      ring.rotation.z = Math.PI / 2; ring.position.set(-0.0175, 0, z);
+      const lens = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.003, 20), new THREE.MeshStandardMaterial({ color: z === 0 ? 0x2a0a0c : 0x090b14, roughness: 0.05, metalness: 0.6 }));
+      lens.rotation.z = Math.PI / 2; lens.position.set(-0.0185, 0, z);
+      cam.add(ring, lens);
+    }
+    sensors.add(cam);
   }
   sensors.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
 
@@ -320,7 +315,7 @@ export async function createSpark() {
       st.velX += (dx / dt - st.velX) * (1 - Math.exp(-dt * 6));
       st.wheel += dx / Rw; // rolling without slipping
 
-      const cL = wheelCentre(x, -zOff), cR = wheelCentre(x, zOff);
+      const cL = wheelCentre(x, zOff), cR = wheelCentre(x, -zOff); // body is turned 180 deg: left leg is on +z
       const cAvg = (cL + cR) / 2;
       const slope = (terrainHeight(x + 1.0, 0) - terrainHeight(x - 1.0, 0)) / 2.0;
       // torso reference height follows the ground slowly, so each leg has to absorb the bumps on its own side
@@ -335,7 +330,7 @@ export async function createSpark() {
       const wob = 0.012 * Math.sin(time * 2.1) + 0.005 * Math.sin(time * 5.3 + 1) + 0.008 * Math.sin(time * 9.0) * moving;
       const lean = Math.max(-0.08, Math.min(0.08, st.velX * 0.012));
       rig.position.set(x, base, 0);
-      rig.rotation.set(-st.roll, 0, st.pitch + wob + lean);
+      rig.rotation.set(-st.roll, 0, st.pitch + wob - lean);
 
       // independent legs: each wheel's centre height sets that leg's hip/knee angle
       const aNom = 0.7;
@@ -350,7 +345,7 @@ export async function createSpark() {
       if (j.hipR) j.hipR.rotation.z = st.aR;
       if (j.shinL) j.shinL.rotation.z = -2 * st.aL;
       if (j.shinR) j.shinR.rotation.z = -2 * st.aR;
-      for (const w of [j.wheelL, j.wheelR]) if (w) w.rotation.z = -st.wheel;
+      for (const w of [j.wheelL, j.wheelR]) if (w) w.rotation.z = st.wheel;
 
       // dust
       if (Math.abs(dx) > 0.002) {

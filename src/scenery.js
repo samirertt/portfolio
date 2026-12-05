@@ -118,7 +118,7 @@ export function createHelicopter() { // name kept for the call sites; this is th
 
   // twin booms, lift rotors (quad), tail
   const rotors = [];
-  const lift = [];
+  const tilts = [];
   for (const side of [-1, 1]) {
     const z = side * 2.6;
     const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 6.2, 16), carbon);
@@ -128,14 +128,17 @@ export function createHelicopter() { // name kept for the call sites; this is th
     fairing.rotation.z = Math.PI / 2; fairing.position.set(-0.1, 0.5, z);
     g.add(fairing);
     for (const x of [1.15, -2.75]) {
+      // tilt pivot: nacelle + rotor swing from vertical lift to forward thrust
+      const tilt = new THREE.Group();
+      tilt.position.set(x, 0.5, z);
       const nac = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.28, 20), dark);
-      nac.position.set(x, 0.58, z);
-      g.add(nac);
+      nac.position.set(0, 0.08, 0);
+      tilt.add(nac);
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.2, 8), carbon);
       post.position.set(x, 0.43, z);
       g.add(post);
       const hub = new THREE.Group();
-      hub.position.set(x, 0.76, z);
+      hub.position.set(0, 0.26, 0);
       const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.08, 14), accent);
       hub.add(cap);
       for (let i = 0; i < 2; i++) {
@@ -146,9 +149,10 @@ export function createHelicopter() { // name kept for the call sites; this is th
       }
       const disc = new THREE.Mesh(new THREE.CircleGeometry(0.82, 36), new THREE.MeshBasicMaterial({ color: 0x20252c, transparent: true, opacity: 0.09, side: THREE.DoubleSide, depthWrite: false }));
       disc.rotation.x = -Math.PI / 2; hub.add(disc);
-      g.add(hub);
+      tilt.add(hub);
+      g.add(tilt);
+      tilts.push(tilt);
       rotors.push({ hub, dir: (x > 0) === (side > 0) ? 1 : -1 });
-      lift.push(hub);
     }
   }
   // tail: horizontal stabiliser between the boom ends and two fins
@@ -199,8 +203,14 @@ export function createHelicopter() { // name kept for the call sites; this is th
   }
 
   shadowAll(g, true, true);
+  // flight state: 0 = hover on the lift rotors, 1 = cruise (rotors tilted forward, pusher prop running)
+  g.userData.flight = 0;
   g.userData.update = (t) => {
-    for (const r of rotors) r.hub.rotation.y = t * 55 * r.dir;
+    const f = g.userData.flight;
+    const e = f * f * (3 - 2 * f);
+    for (const tl of tilts) tl.rotation.z = -e * (Math.PI / 2);
+    for (const r of rotors) r.hub.rotation.y = t * (55 + 25 * e) * r.dir;
+    prop.rotation.x = t * 70 * Math.max(0, (f - 0.35) / 0.65) + 0.3;
     strobe.visible = Math.sin(t * 6) > 0.85;
     gimbal.rotation.y = Math.sin(t * 0.5) * 0.5;
     ball.rotation.z = Math.sin(t * 0.7) * 0.08;

@@ -157,7 +157,7 @@ async function start() {
   // ---- animation state, driven by the scroll timeline
   const S = {
     cam: [...camIntro.pos, ...camIntro.look],
-    az: 0, el: 0, slew: 0, beam: 0, link: 'IDLE', progress: 0, follow: 0, rb: 0,
+    az: 0, el: 0, slew: 0, beam: 0, heliFlight: 0, heliAdv: 0, link: 'IDLE', progress: 0, follow: 0, rb: 0,
     ring: Object.fromEntries(TOUR.map((t) => [t.id, 0])),
   };
 
@@ -217,6 +217,7 @@ async function start() {
   path(100, 12, (k) => linkCam(220 + (HELI_D - 50 - 220) * k), 'power1.out');
   const heliOff = new THREE.Vector3().addScaledVector(side, 19).addScaledVector(antennaDir, -10).add(new THREE.Vector3(0, 15, 0));
   const heliYaw = Math.atan2(heliOff.x, heliOff.z); // broadside to the opening camera view
+  const heliFwd = new THREE.Vector3(Math.cos(heliYaw), 0, -Math.sin(heliYaw)); // local +x = nose
   const heliCamAt = (a) => {
     const o = heliOff.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), a);
     const p = heliPos.clone().add(o);
@@ -225,9 +226,25 @@ async function start() {
     const l = heliPos.clone().addScaledVector(right, portrait ? 0 : 5); // keeps the helicopter clear of the text panel
     return [p.x, p.y, p.z, l.x, l.y, l.z];
   };
+  // the VTOL tilts its rotors forward, accelerates away along its heading and flies on; the camera chases it
+  const FLY_T0 = 128, FLY_DUR = 24, FLY_DIST = 120;
+  const flyEase = gsap.parseEase('power2.in');
+  const advAt = (u) => FLY_DIST * flyEase(Math.min(1, Math.max(0, (u - FLY_T0) / FLY_DUR)));
+  const heliCenter = (adv) => heliPos.clone().addScaledVector(heliFwd, adv);
+  const heliCamChase = (a, adv) => {
+    const c = heliCenter(adv);
+    const o = heliOff.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), a);
+    const p = c.clone().add(o);
+    const fwd = c.clone().sub(p).normalize();
+    const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+    const l = c.clone().addScaledVector(right, portrait ? 0 : 5);
+    return [p.x, p.y, p.z, l.x, l.y, l.z];
+  };
   move(112, 10, heliCamAt(0));
   show(tl, 'heli', 117, 148);
-  path(122, 28, (k) => heliCamAt(0.75 * k), 'none');
+  tl.to(S, { heliFlight: 1, duration: 14, ease: 'none' }, 120);
+  tl.to(S, { heliAdv: FLY_DIST, duration: FLY_DUR, ease: 'power2.in' }, FLY_T0);
+  path(122, 28, (k) => heliCamChase(0.75 * k, advAt(122 + 28 * k)), 'none');
   move(150, 8, linkCam(HELI_D + 40));
   path(158, 12, (k) => linkCam(HELI_D + 40 + (SAT_D - 80 - (HELI_D + 40)) * k), 'power2.in');
 
@@ -311,9 +328,13 @@ async function start() {
     camera.position.copy(camPos);
     camera.lookAt(camLook);
 
+    heli.userData.flight = S.heliFlight;
     heli.userData.update(time);
-    heli.position.set(heliPos.x, heliPos.y + Math.sin(time * 1.1) * 0.3, heliPos.z);
-    heli.rotation.set(Math.sin(time * 0.8) * 0.025, heliYaw + Math.sin(time * 0.3) * 0.05, 0.03 + Math.sin(time * 0.9) * 0.02);
+    const hf = S.heliFlight, hv = Math.min(1, S.heliAdv / 12);
+    const bob = Math.sin(time * 1.1) * 0.3 * (1 - hv);
+    heli.position.set(heliPos.x + heliFwd.x * S.heliAdv, heliPos.y + bob + S.heliAdv * 0.05, heliPos.z + heliFwd.z * S.heliAdv);
+    // hover: gentle sway; cruise: nose slightly down while accelerating, then level, slight bank
+    heli.rotation.set(Math.sin(time * 0.8) * 0.025 * (1 - hv) + hv * 0.04 * Math.sin(time * 0.6), heliYaw + Math.sin(time * 0.3) * 0.05 * (1 - hv), 0.03 * (1 - hv) - 0.06 * Math.sin(Math.min(1, hf) * Math.PI) * 0.6 + Math.sin(time * 0.9) * 0.02 * (1 - hv));
     sat.userData.update(time);
     sat.rotateOnAxis(satSpin, 0.0006);
     clouds.update(camera);

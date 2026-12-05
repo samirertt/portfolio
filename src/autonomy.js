@@ -104,6 +104,14 @@ export function createAutonomy({ renderer, scene, spark, parent, route }) {
   const dcam = new THREE.PerspectiveCamera(FOV_V, ASPECT, 0.3, 14);
   const dmat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   const buf = new Uint8Array(DW * DH * 4);
+  // point cloud made from the depth pixels
+  const cpos = new Float32Array(DW * DH * 3), ccol = new Float32Array(DW * DH * 3);
+  const cgeo = new THREE.BufferGeometry();
+  cgeo.setAttribute('position', new THREE.BufferAttribute(cpos, 3));
+  cgeo.setAttribute('color', new THREE.BufferAttribute(ccol, 3));
+  const cloud = new THREE.Points(cgeo, addMat({ size: 0.1, opacity: 0 }));
+  cloud.frustumCulled = false;
+  group.add(cloud);
   const dcanvas = document.getElementById('depth-img');
   const dctx = dcanvas?.getContext('2d');
   const dimg = dctx?.createImageData(DW, DH);
@@ -112,6 +120,8 @@ export function createAutonomy({ renderer, scene, spark, parent, route }) {
     const prevBg = scene.background, prevFog = scene.fog, prevAuto = renderer.shadowMap.autoUpdate;
     const prevClear = renderer.getClearColor(new THREE.Color()), prevA = renderer.getClearAlpha();
     group.visible = false; spark.rig.visible = false;
+    const hidden = [];
+    for (const c of scene.children) if (c !== parent && c.visible) { c.visible = false; hidden.push(c); }
     scene.background = null; scene.fog = null; scene.overrideMaterial = dmat;
     renderer.shadowMap.autoUpdate = false;
     renderer.setRenderTarget(rt); renderer.setClearColor(0xff0000, 1);
@@ -119,9 +129,12 @@ export function createAutonomy({ renderer, scene, spark, parent, route }) {
     renderer.setRenderTarget(null); renderer.setClearColor(prevClear, prevA);
     renderer.shadowMap.autoUpdate = prevAuto;
     scene.overrideMaterial = null; scene.background = prevBg; scene.fog = prevFog;
+    for (const c of hidden) c.visible = true;
     group.visible = true; spark.rig.visible = true;
     renderer.readRenderTargetPixels(rt, 0, 0, DW, DH, buf);
     const n = dcam.near, f = dcam.far;
+    const th = Math.tan(THREE.MathUtils.degToRad(FOV_V / 2));
+    let pc = 0;
     for (let y = 0; y < DH; y++) {
       for (let x = 0; x < DW; x++) {
         const i = ((DH - 1 - y) * DW + x) * 4, o = (y * DW + x) * 4;
@@ -130,9 +143,18 @@ export function createAutonomy({ renderer, scene, spark, parent, route }) {
         const zn = 2 * d - 1, vz = (2 * n * f) / (f + n - zn * (f - n));
         const c = turbo((vz - 0.5) / 11);
         dimg.data[o] = c[0] * 255; dimg.data[o + 1] = c[1] * 255; dimg.data[o + 2] = c[2] * 255; dimg.data[o + 3] = 255;
+        // back-project this depth pixel into the scene: it becomes one point of the cloud
+        const nx = ((x + 0.5) / DW) * 2 - 1, ny = 1 - ((y + 0.5) / DH) * 2;
+        tmp.set(nx * th * ASPECT * vz, ny * th * vz, -vz).applyMatrix4(dcam.matrixWorld);
+        cpos[pc * 3] = tmp.x - parent.position.x; cpos[pc * 3 + 1] = tmp.y - parent.position.y + 0.08; cpos[pc * 3 + 2] = tmp.z - parent.position.z;
+        ccol[pc * 3] = c[0] * 0.5; ccol[pc * 3 + 1] = c[1] * 0.5; ccol[pc * 3 + 2] = c[2] * 0.5;
+        pc++;
       }
     }
     dctx.putImageData(dimg, 0, 0);
+    cgeo.attributes.position.needsUpdate = true; cgeo.attributes.color.needsUpdate = true;
+    cgeo.setDrawRange(0, pc);
+    cgeo.computeBoundingSphere();
   };
 
   // ---- fused costmap: a grid draped on the terrain ahead of the robot
@@ -256,11 +278,13 @@ export function createAutonomy({ renderer, scene, spark, parent, route }) {
       if (frustum.visible) {
         frustum.position.set(rx + Math.cos(yaw) * 0.5, ry + 0.9, rz - Math.sin(yaw) * 0.5);
         frustum.rotation.set(0, yaw, -TILT);
+        cloud.material.opacity = ramp(dv * 2) * (phase > 3 ? 0.55 : 0.95);
         fLines.material.opacity = dv * 0.8; fFaces.material.opacity = dv * 0.07;
         if (time - lastDepth > 0.16 && dv > 0.05) {
           lastDepth = time;
-          dcam.position.copy(frustum.position); dcam.rotation.set(0, 0, 0);
-          dcam.lookAt(frustum.position.x + Math.cos(yaw) * Math.cos(TILT) * 5, frustum.position.y - Math.sin(TILT) * 5, frustum.position.z - Math.sin(yaw) * Math.cos(TILT) * 5);
+          const wp = frustum.position.clone().add(parent.position); // terrain group is offset in the world
+          dcam.position.copy(wp); dcam.rotation.set(0, 0, 0);
+          dcam.lookAt(wp.x + Math.cos(yaw) * Math.cos(TILT) * 5, wp.y - Math.sin(TILT) * 5, wp.z - Math.sin(yaw) * Math.cos(TILT) * 5);
           dcam.updateMatrixWorld(true);
           renderDepth();
         }
